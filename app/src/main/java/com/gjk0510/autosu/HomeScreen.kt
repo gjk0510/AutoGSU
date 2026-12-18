@@ -47,8 +47,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 卡片概要数据（下次执行时间 + 最近一条日志）：统一后台加载，避免组合期间做磁盘 IO。 */
-private data class CardExtras(val nextWall: Long, val lastLog: String)
+/** 卡片概要数据（下次执行时间 + 最近一条日志 + 日志大小）：统一后台加载，避免组合期间做磁盘 IO。 */
+private data class CardExtras(val nextWall: Long, val lastLog: String, val logSize: Long)
 
 @Composable
 fun HomeScreen(onOpen: (String) -> Unit, onAdd: (TriggerType) -> Unit) {
@@ -65,7 +65,8 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (TriggerType) -> Unit) {
             tasks.associate { t ->
                 t.id to CardExtras(
                     nextWall = AlarmScheduler.getNextTriggerWall(context, t.id),
-                    lastLog = ExecutionLog.readLastTask(context, t.id, maxLines = 1)
+                    lastLog = ExecutionLog.readLastTask(context, t.id, maxLines = 1),
+                    logSize = ExecutionLog.sizeOfTask(context, t.id)
                 )
             }
         }
@@ -137,6 +138,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onAdd: (TriggerType) -> Unit) {
                             task = task,
                             nextWall = extra?.nextWall,
                             lastLog = extra?.lastLog.orEmpty(),
+                            logSize = extra?.logSize ?: 0L,
                             confirmStage = if (confirmTaskId == task.id) confirmStage else 0,
                             onClick = {
                                 confirmTaskId = null
@@ -203,6 +205,7 @@ private fun TaskCard(
     task: Task,
     nextWall: Long?,
     lastLog: String,
+    logSize: Long,
     confirmStage: Int,
     onClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -277,15 +280,15 @@ private fun TaskCard(
                 }
             }
 
-            if (lastLog.isNotBlank() && lastLog != "暂无执行日志") {
-                Text(
-                    text = "最近：$lastLog",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            val sizeLabel = "日志 ${ExecutionLog.formatSize(logSize)}"
+            Text(
+                text = if (lastLog.isNotBlank() && lastLog != "暂无执行日志")
+                    "$sizeLabel · 最近：$lastLog" else sizeLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

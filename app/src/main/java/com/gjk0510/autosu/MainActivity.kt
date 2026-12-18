@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
@@ -156,17 +157,29 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
     var second by remember(taskId) { mutableStateOf(((initial.intervalMs % 60_000L) / 1000L).toInt()) }
     var nextTrigger by remember { mutableStateOf(AlarmScheduler.getNextTriggerWall(context, taskId)) }
     var lastLog by remember { mutableStateOf("") }
+    var logSize by remember { mutableStateOf(0L) }
     var running by remember { mutableStateOf(false) }
     // 删除按钮三步确认：删除 → 确认删除 → 再点一次删除 → 执行
     var deleteStage by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val logScrollState = rememberScrollState()
 
+    // 日志全文 + 文件大小统一在后台线程读取，日志不再限行数，避免大文件在主线程造成掉帧。
+    fun refreshLog() {
+        scope.launch {
+            val (text, size) = withContext(Dispatchers.IO) {
+                ExecutionLog.readLastTask(context, taskId) to ExecutionLog.sizeOfTask(context, taskId)
+            }
+            lastLog = text
+            logSize = size
+        }
+    }
+
     // 后台读取最近日志；等滑入转场（400ms）结束后再填充，
     // 避免大段日志文本的排版重排正好撞在动画中途造成掉帧。
     LaunchedEffect(taskId) {
         delay(450)
-        lastLog = withContext(Dispatchers.IO) { ExecutionLog.readLastTask(context, taskId) }
+        refreshLog()
     }
 
     // 日志内容变化后自动滚到底部（默认显示最新日志）。
@@ -196,7 +209,7 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
         second = ((ms % 60_000L) / 1000L).toInt()
         AlarmScheduler.schedule(context, updated)
         nextTrigger = AlarmScheduler.getNextTriggerWall(context, taskId)
-        lastLog = ExecutionLog.readLastTask(context, taskId)
+        refreshLog()
     }
 
     fun delete() {
@@ -270,7 +283,7 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
                                 TaskStore.save(context, updated)
                                 AlarmScheduler.schedule(context, updated)
                                 nextTrigger = AlarmScheduler.getNextTriggerWall(context, taskId)
-                                lastLog = ExecutionLog.readLastTask(context, taskId)
+                                refreshLog()
                             },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
@@ -296,7 +309,7 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
                         onCheckedChange = { checked ->
                             enabled = checked
                             TaskStore.save(context, buildTask(initial.intervalMs))
-                            lastLog = ExecutionLog.readLastTask(context, taskId)
+                            refreshLog()
                         }
                     )
                 }
@@ -360,7 +373,7 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
                                 }
                             }
                             nextTrigger = AlarmScheduler.getNextTriggerWall(context, taskId)
-                            lastLog = ExecutionLog.readLastTask(context, taskId)
+                            refreshLog()
                             running = false
                         }
                     },
@@ -370,7 +383,11 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
 
             HorizontalDivider()
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 OutlinedButton(
                     onClick = {
                         val text = ExecutionLog.readAllTask(context, taskId)
@@ -386,9 +403,17 @@ fun TaskDetailScreen(taskId: String, onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         ExecutionLog.clearTask(context, taskId)
-                        lastLog = ExecutionLog.readLastTask(context, taskId)
+                        refreshLog()
                     }
                 ) { Text("清除日志") }
+
+                Text(
+                    text = "日志 ${ExecutionLog.formatSize(logSize)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             Text(
